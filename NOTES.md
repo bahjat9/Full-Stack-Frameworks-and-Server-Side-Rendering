@@ -47,3 +47,20 @@ It runs on the server. In development Next.js copies server logs into the browse
 
 ## 5. Which version would you choose for a public movie catalogue that changes once a week, and why?
 The static server-rendered version (/movies without force-dynamic, or with ISR such as revalidate). The HTML is ready instantly for every visitor, titles are in the source so it is good for SEO, and since data changes only weekly we only need to rebuild or revalidate occasionally.
+
+# Lab 3
+
+## 1. NavLink uses usePathname, which only works in Client Components. Yet the page source of /movies/2 already contains aria-current="true". How?
+A Client Component is not only rendered in the browser: Next.js also prerenders it to HTML on the server. During that server render, usePathname knows the URL of the page being rendered, so the aria-current attribute is already in the HTML sent to the browser.
+
+## 2. Why does generateStaticParams return String(movie.id) and not movie.id? Why does /movies/42 give a 404 without running the page code?
+Values in a URL are always strings, so Next.js requires the params returned by generateStaticParams to be strings (a number makes the build fail). With dynamicParams = false, only the ids returned by generateStaticParams exist: any other id, like 42, is rejected by Next.js with a 404 before the page code runs.
+
+## 3. Why is the note kept between /movies and /movies/2, and lost when going through /about?
+/movies and /movies/2 share app/movies/layout.tsx. When navigating between them with <Link>, only the page changes: the layout stays mounted and keeps its state. /about is outside the movies section, so the movies layout is unmounted and its state is lost. Coming back creates a new, empty layout.
+
+## 4. In Part E step 4, where is the real error message, and why doesn't Next.js send it to the browser?
+The real message is in the terminal running the server (the server logs). In production, Next.js replaces the message sent to the browser with a generic one and a digest, so that sensitive details (database errors, secrets, stack traces) are never exposed to visitors.
+
+## 5. Under npm run dev, "Loading the movies..." appears on /movies/2, but not under npm start, while it still appears on /movies. Why?
+npm run dev renders every page on every request, so every page waits for the 1-second getMovies and shows the loading state. Under npm start, /movies/2 is prerendered at build time (●): its HTML is ready, there is nothing to wait for. /movies is dynamic (ƒ, force-dynamic), so it is rendered on each request and the loading state shows during the 1-second wait.
