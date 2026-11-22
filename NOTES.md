@@ -64,3 +64,51 @@ The real message is in the terminal running the server (the server logs). In pro
 
 ## 5. Under npm run dev, "Loading the movies..." appears on /movies/2, but not under npm start, while it still appears on /movies. Why?
 npm run dev renders every page on every request, so every page waits for the 1-second getMovies and shows the loading state. Under npm start, /movies/2 is prerendered at build time (●): its HTML is ready, there is nothing to wait for. /movies is dynamic (ƒ, force-dynamic), so it is rendered on each request and the loading state shows during the 1-second wait.
+
+# Lab 4, part 1
+
+## 1. The 7 calls during the build. Why only one call per movie?
+1 call to /api/movies for generateStaticParams, then 6 calls to /api/movies/:id, one per prerendered movie page (/movies was still force-dynamic, so not called at build). generateMetadata and the page both call getMovie with the same URL and options during the same render: Next.js memoizes fetch requests, so the second call reuses the result of the first one instead of calling the API again.
+
+## 2. Where did MOVIES_API_KEY end up, who can read it, where should it be used?
+It ended up in the prerendered HTML of the movie pages (.next/server/app/movies), not in the JavaScript. Anyone who opens a movie page can read it with View Source. A Client Component is also rendered on the server, where every .env.local variable exists. The key should only be used in a server-only module like lib/movies.ts, for example in the headers of the fetch to the API, and never rendered.
+
+## 3. Why does Next.js refuse a function as a prop and a server-only import in a Client Component?
+Props from a Server Component to a Client Component are serialized into the RSC payload, which is data sent to the browser. A function is code, it cannot be serialized, so it cannot cross the boundary. A server-only module (data layer with the API address, secrets, server APIs) would be bundled into the JavaScript sent to the browser if a Client Component used it. import "server-only" makes the build fail instead of leaking it.
+
+# Lab 4, part 2
+
+## Predictions (part E)
+| Page | fetch option | Build output I expected | Real build output |
+|---|---|---|---|
+| /movies | next: { revalidate: 10 } | ○ with 10s | ○ /movies 10s 1y |
+| /movies/[id] | cache: "force-cache" | ● | ● /movies/1 ... [+3 more paths] |
+
+## 1. Strategy of each page
+| Page | Strategy | Why |
+|---|---|---|
+| / | SSR (ƒ) with streaming | Live votes change all the time (no-store); Suspense sends the heading at once |
+| /about | SSG (○) | Content never changes |
+| /movies | ISR (○, 10s) | Public list that changes rarely: fast and good for SEO, refreshed at most every 10 s |
+| /movies/[id] | SSG (●) | Movie details do not change: one HTML page per movie at build time (force-cache) |
+| /movies-client | CSR | Comparison page: data fetched in the browser, no titles in the HTML, bad for SEO |
+
+The force-dynamic trap: with export const dynamic = "force-dynamic", the build shows ƒ /movies, but the fetch still uses revalidate: 10, so the API is still called at most every 10 s and the data can be old.
+
+## 2. The 8 calls after rm -rf .next/cache
+/api/movies twice: once for generateStaticParams (force-cache) and once for the /movies page (revalidate: 10). The options are different, so they are two different cache entries. Then 6 calls to /api/movies/:id, one per movie page. The home page uses no-store and is rendered on request, so it does not call the API at build. /movies-client fetches in the browser.
+
+## 3. Timings of the home page
+- Without Suspense: first byte ≈ 2.5 s, total ≈ 2.5 s. Nothing is sent before both requests finish.
+- With Suspense: first byte < 0.1 s, total ≈ 2.5 s. It improves the first byte: the heading and the fallback are streamed at once, but the data still takes 1 s + 1.5 s.
+- With Promise.all: first byte < 0.1 s, total ≈ 1.5 s. It improves the total: the two requests run at the same time, so the wait is the longest one (1.5 s) instead of the sum.
+
+## 4. When the API is down
+| Page | What I see | Why |
+|---|---|---|
+| /movies | Still works | ISR: generated at build, the last good version is served |
+| /movies/2 | Still works | SSG: the HTML was generated at build |
+| / | Title and "Counting the votes...", then the error | SSR + streaming: the status 200 and the heading were already sent; the fetch fails on the server (terminal: ⨯ [TypeError: fetch failed]) |
+| /movies-client | "Loading movies...", then "The movies could not be loaded" | CSR: the browser's fetch to the API fails |
+
+A build with the API stopped fails, because generateStaticParams and the prerendered pages fetch the API during the build.
