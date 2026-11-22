@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export function ShortlistButton({ movieTitle }: { movieTitle: string }) {
+export function ShortlistButton({ movieTitle, onToggle }: { movieTitle: string; onToggle?: () => void }) {
   const [shortlisted, setShortlisted] = useState(false);
 
   return (
