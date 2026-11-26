@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { getMovies, getVotes } from "@/lib/movies";
 
+// Fixed locale and time zone: the output does not depend on the machine
 const timeFormat = new Intl.DateTimeFormat("en-GB", {
   timeStyle: "medium",
   timeZone: "Europe/Paris",
 });
 
+// Async Server Component: it calls the data layer directly, not /api/votes.
+// The two reads do not depend on each other: start them together.
 export async function TopMovies() {
-const [movies, { votes, countedAt }] = await Promise.all([
-    getMovies({ cache: "no-store" }),
-    getVotes({ cache: "no-store" }),
-  ]);
+  const [movies, { votes, countedAt }] = await Promise.all([getMovies(), getVotes()]);
 
   const top = [...votes].sort((a, b) => b.count - a.count).slice(0, 3);
 

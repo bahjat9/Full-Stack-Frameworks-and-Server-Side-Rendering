@@ -112,3 +112,26 @@ The force-dynamic trap: with export const dynamic = "force-dynamic", the build s
 | /movies-client | "Loading movies...", then "The movies could not be loaded" | CSR: the browser's fetch to the API fails |
 
 A build with the API stopped fails, because generateStaticParams and the prerendered pages fetch the API during the build.
+# Lab 5, part 1
+
+## 1. Why does /api/movies/abc answer 400, and /api/movies/99 answer 404?
+"abc" is not a valid id at all: the request itself is wrong, so the API answers 400 Bad Request. "99" is a valid id, the request is correct, but no movie has this id, so the API answers 404 Not Found. The difference tells the client what to do: with a 400 it must fix its request, with a 404 the request was fine but the resource does not exist.
+
+## 2. Why does TopMovies call getVotes() from lib/, and not fetch("http://localhost:3000/api/votes")?
+TopMovies is a Server Component: it already runs on the server, next to the data. Fetching its own API would add an HTTP round trip from the server to itself, serialize the data to JSON and parse it again, and need an absolute URL. During the build no server is running on port 3000, so the fetch would fail with ECONNREFUSED. Calling the function of lib/ directly is faster and works at build time. Route Handlers are for the browser and other clients.
+
+## 3. Why no NEXT_PUBLIC_MOVIES_API_URL and no CORS any more? What does a POST to /api/movies answer?
+The API is now inside the app: the page and /api/movies have the same origin (http://localhost:3000). The browser calls a relative URL, /api/movies, so no address variable is needed, and same-origin requests do not need CORS. curl -i -X POST http://localhost:3000/api/movies answers 405 Method Not Allowed with an empty body, because app/api/movies/route.ts only exports a GET function.
+
+# Lab 5, part 2
+
+## 1. The form only sends a rating from 1 to 5. Why does the API still validate it?
+Anyone can call the API without the form: curl, Postman, a script, or the form changed in DevTools. The server must never trust what the client sends. For example:
+curl -i -X POST -H "Content-Type: application/json" -d '{"author":"Sam","rating":7,"text":"Great dream heist."}' http://localhost:3000/api/movies/2/reviews
+answers 422 with "rating": "A whole number from 1 to 5".
+
+## 2. /movies/2 is static. What happens to a new review without revalidatePath? What does router.refresh() do, and not do?
+Without revalidatePath, the review is saved in data/reviews.json, but /movies/2 is still the HTML generated at build time (x-nextjs-cache: HIT): the new review does not appear until the next build. revalidatePath(`/movies/${id}`) marks the page as stale, so it is generated again with the new review. router.refresh() asks the server for the current route again and re-renders it without a full reload, keeping the client state. It does not invalidate the server cache: without revalidatePath, it would just receive the same old page.
+
+## 3. In session 9, Prisma replaces data/*.json. Which files change, and which do not?
+Only the data layer changes: lib/movies.ts (plus the Prisma setup: schema, dependencies, and the data/ files and the reset-data script disappear). The pages, the components, the Route Handlers, lib/http.ts and lib/validate.ts do not change, because they only call the functions of lib/movies.ts (getMovies, getMovie, addVote, createReview...), whose names and types stay the same.
